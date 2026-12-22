@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1100.1.101</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,300;8..60,400&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#000;--panel:#101012;--line:#2b2b2f;--text:#ecebe8;--mute:#98979c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 'Source Sans 3',sans-serif}
+h1,h2,h3,.read{font-family:'Source Serif 4',Georgia,serif;font-weight:300;line-height:1.25}
+h1{font-size:clamp(2rem,6vw,3.8rem);margin:64px 0 32px}
+h2{font-size:1.8rem;margin:48px 0 16px}
+header,main,footer{max-width:880px;margin:auto;padding:0 20px}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding-top:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.logo{font:400 1.4rem 'Source Serif 4',serif;margin-right:auto}
+a{color:inherit;text-decoration:none}
+nav{display:flex;gap:18px;flex-wrap:wrap}
+a:hover{color:var(--mute)}
+button,input,textarea,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);padding:8px 14px;max-width:100%}
+button{cursor:pointer}
+button:hover{border-color:var(--text)}
+:focus-visible{outline:1px solid var(--text);outline-offset:2px}
+input,textarea{width:100%;margin-bottom:8px}
+.item{display:block;border-top:1px solid var(--line);padding:18px 0;overflow-wrap:anywhere}
+.item h3{margin:0;font-size:1.4rem}
+.mute{color:var(--mute);font-size:.9rem}
+.read{font-size:1.25rem;line-height:1.75;white-space:pre-wrap;max-width:68ch}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.row button{font-size:.85rem;padding:4px 10px}
+.on{border-color:var(--text)}
+#warn{border:1px solid var(--text);padding:14px;margin-top:20px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);max-width:440px}
+footer{padding-top:60px;padding-bottom:30px}
+main{animation:f .4s}
+@keyframes f{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+</style>
+</head>
+<body>
+<header>
+<a class="logo" href="#home">1100.1.101</a>
+<nav><a href="#yazilar">Yazılar</a><a href="#arxiv">Arxiv</a><a href="#sohbet">Söhbət</a><a href="#admin" id="adminLink" hidden>Panel</a></nav>
+<button id="auth">Google ilə daxil ol</button>
+</header>
+<main id="app"></main>
+<footer class="mute">Digər istifadəçilər sizi yalnız “Anonym” kimi görür. Administrator e-poçtunuzu, qeydiyyat və aktivlik vaxtınızı görə və hər mesajı sizin yazdığınızı bilə bilər.</footer>
+<dialog id="consent">
+<p>Google girişi zamanı e-poçtunuz hesabınızı tanımaq, sui-istifadənin qarşısını almaq və moderasiya üçün saxlanılır. Onu yalnız administrator görür və hansı mesajı sizin yazdığınızı bilə bilər. Gmail şifrəniz bizə verilmir.</p>
+<p class="mute">Supabase giriş sistemi Google profilinizdəki adı və şəkli də öz daxili cədvəlində saxlaya bilər. Saytda onlar heç kimə göstərilmir.</p>
+<div class="row"><button id="agree">Razıyam, davam et</button><button onclick="consent.close()">Ləğv et</button></div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// BURAYA Supabase məlumatlarınızı yazın (yalnız "anon public" açarı, service_role YOX)
+const SUPABASE_URL = "https://ylaxtnrdevwpbpeqdcmo.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_6IbhYH1a6Qm2fJdD4PGiEQ__BJ8m6Ir";
+
+const CATS = ["Fəlsəfə","İnsan psixologiyası","Cəmiyyət","Zaman","Mövcudluq","Sevgi","Tənhalıq","Həyat","Kimlik"];
+const db = SUPABASE_URL && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let user = null, isAdmin = false, channel = null, room = null, ticket = 0;
+
+// Bütün mətnlər textContent kimi əlavə olunur (XSS qorunması)
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.flat().filter(k => k != null && k !== false));
+  return n;
+}
+const btn = (t, f, c = "") => el("button", { type: "button", textContent: t, onclick: f, className: c });
+const date = d => new Date(d).toLocaleString("az-AZ");
+async function run(q) {
+  const { data, error } = await q;
+  if (error) { alert("Xəta: " + error.message); throw error; }
+  return data;
+}
+const card = p => el("a", { className: "item", href: "#yazi/" + p.id },
+  el("h3", {}, p.title), el("span", { className: "mute" }, p.category + ", " + date(p.created_at)));
+const posts = () => db.from("posts").select("*").order("created_at", { ascending: false });
+const list = (a, empty) => a.length ? a.map(card) : el("p", { className: "mute" }, empty);
+
+const views = {
+  async home(v) {
+    v.append(el("h1", {}, "İnsan özünü ifadə etmək üçün bəzən kimliyini gizlətməyə ehtiyac duyur."),
+      el("p", { className: "read" }, "Burada adlar deyil, düşüncələr danışır."),
+      el("div", { className: "row" }, el("a", { href: "#sohbet" }, "Anonim söhbətə keç"), el("a", { href: "#arxiv" }, "Arxivə bax")));
+    if (!db) return;
+    v.append(el("h2", {}, "Son düşüncələr"), el("div", {}, list(await run(posts().limit(5)), "Hələ yazı dərc olunmayıb.")),
+      el("h2", {}, "Populyar müzakirələr"));
+    if (!user) return v.append(el("p", { className: "mute" }, "Müzakirələri görmək üçün daxil olun."));
+    const top = await run(db.rpc("popular"));
+    v.append(...(top.length ? top.map(m => el("a", { className: "item", href: "#sohbet" }, m.body,
+      el("div", { className: "mute" }, m.replies + " cavab"))) : [el("p", { className: "mute" }, "Hələ müzakirə yoxdur.")]));
+  },
+  async yazilar(v) { archive(v, "Yazılar", await run(posts())); },
+  async arxiv(v) { archive(v, "Rəqəmsal arxiv", await run(posts())); },
+  async yazi(v, id) {
+    const p = await run(posts().eq("id", id).maybeSingle());
+    if (!p) return v.append(el("p", {}, "Yazı tapılmadı."));
+    v.append(el("h1", {}, p.title), el("p", { className: "mute" }, p.category + ", " + date(p.created_at)), el("article", { className: "read" }, p.body));
+  },
+  async sohbet(v) {
+    v.append(el("h2", {}, "Anonim söhbət"));
+    if (!user) return v.append(el("p", {}, "Söhbətə qoşulmaq üçün Google ilə daxil olun."));
+    const rooms = await run(db.from("rooms").select("*").eq("active", true).order("id"));
+    if (!rooms.length) return v.append(el("p", {}, "Açıq otaq yoxdur."));
+    room = rooms.some(r => r.id === room) ? room : rooms[0].id;
+    let replyTo = null;
+    const box = el("div"), note = el("div", { className: "mute" });
+    const input = el("textarea", { rows: 3, maxLength: 1000, required: true, placeholder: "Düşüncənizi yazın" });
+    const form = el("form", { onsubmit: async e => {
+      e.preventDefault();
+      await run(db.from("messages").insert({ room_id: room, body: input.value.trim(), reply_to: replyTo }));
+      input.value = ""; replyTo = null; note.textContent = ""; load();
+    } }, note, input, el("button", {}, "Göndər"));
+    async function load() {
+      const ms = (await run(db.from("messages").select("id,body,reply_to,created_at").eq("room_id", room).order("created_at", { ascending: false }).limit(100))).reverse();
+      box.replaceChildren(...ms.map(m => {
+        const parent = ms.find(x => x.id === m.reply_to);
+        return el("div", { className: "item" },
+          el("div", { className: "mute" }, "Anonym, " + date(m.created_at)),
+          parent && el("div", { className: "mute" }, "Cavab: " + parent.body.slice(0, 80)),
+          el("div", {}, m.body),
+          el("div", { className: "row" },
+            btn("Cavab ver", () => { replyTo = m.id; note.textContent = "Cavab yazırsınız: " + m.body.slice(0, 80); input.focus(); }),
+            btn("Şikayət et", async () => {
+              const reason = prompt("Şikayətin səbəbi:");
+              if (reason) { await run(db.from("reports").insert({ message_id: m.id, reason })); alert("Şikayət göndərildi."); }
+            }),
+            btn("Blokla", async () => { if (confirm("Bu istifadəçinin mesajları sizdən gizlədilsin?")) { await run(db.rpc("block_author", { msg: m.id })); load(); } }),
+            isAdmin && btn("Sil", async () => { await run(db.from("messages").delete().eq("id", m.id)); load(); })));
+      }));
+      if (!ms.length) box.append(el("p", { className: "mute" }, "İlk mesajı siz yazın."));
+    }
+    v.append(el("div", { className: "row" }, rooms.map(r => btn(r.name, () => { room = r.id; render(); }, r.id === room ? "on" : ""))), box, form);
+    await load();
+    if (!v.isConnected) return;
+    channel = db.channel("room" + room)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "room_id=eq." + room }, load)
+      .subscribe();
+  },
+  async admin(v) {
+    if (!isAdmin) return v.append(el("p", {}, "Bu səhifəyə giriş icazəniz yoxdur."));
+    const [users, reports, all, rooms, msgs] = await Promise.all([
+      run(db.rpc("admin_users")), run(db.rpc("admin_reports")), run(posts()), run(db.from("rooms").select("*").order("id")), run(db.rpc("admin_messages"))]);
+    const title = el("input", { placeholder: "Başlıq", required: true }), body = el("textarea", { placeholder: "Mətn", rows: 8, required: true });
+    const cat = el("select", {}, CATS.map(c => el("option", {}, c)));
+    let editing = null;
+    const form = el("form", { onsubmit: async e => {
+      e.preventDefault();
+      const row = { title: title.value, body: body.value, category: cat.value };
+      await run(editing ? db.from("posts").update(row).eq("id", editing) : db.from("posts").insert(row));
+      render();
+    } }, title, cat, body, el("button", {}, "Yazını yadda saxla"));
+    const ban = (id, b) => btn(b ? "Blokdan çıxar" : "Blokla", async () => { await run(db.rpc("admin_ban", { target: id, value: !b })); render(); });
+    const del = (table, id) => btn("Sil", async () => { if (confirm("Silinsin?")) { await run(db.from(table).delete().eq("id", id)); render(); } });
+    const item = (...k) => el("div", { className: "item" }, ...k);
+    v.append(el("h2", {}, "İstifadəçilər: " + users.length),
+      ...users.map(u => item(u.email, el("div", { className: "mute" }, `Qeydiyyat: ${date(u.created_at)}. Son aktivlik: ${date(u.last_seen)}. Mesaj: ${u.messages}`), ban(u.id, u.banned))),
+      el("h2", {}, "Kim nə yazıb"),
+      ...msgs.map(m => item(m.email, el("div", {}, m.body), el("div", { className: "mute" }, m.room + ", " + date(m.created_at)), del("messages", m.id))),
+      el("h2", {}, "Şikayətlər: " + reports.length),
+      ...reports.map(r => item(r.body, el("div", { className: "mute" }, "Səbəb: " + r.reason),
+        el("div", { className: "row" }, del("messages", r.message_id), ban(r.author, r.banned), btn("Şikayəti bağla", async () => { await run(db.from("reports").delete().eq("id", r.id)); render(); })))),
+      el("h2", {}, "Yazı əlavə et və ya redaktə et"), form,
+      ...all.map(p => item(p.title, el("div", { className: "row" }, btn("Redaktə", () => { editing = p.id; title.value = p.title; body.value = p.body; cat.value = p.category; title.focus(); }), del("posts", p.id)))),
+      el("h2", {}, "Otaqlar"),
+      ...rooms.map(r => item(r.name, el("div", { className: "row" }, btn(r.active ? "Bağla" : "Aç", async () => { await run(db.from("rooms").update({ active: !r.active }).eq("id", r.id)); render(); })))),
+      btn("Yeni otaq", async () => { const name = prompt("Otağın adı:"); if (name) { await run(db.from("rooms").insert({ name })); render(); } }));
+  }
+};
+
+function archive(v, heading, all) {
+  const q = el("input", { type: "search", placeholder: "Axtarış" });
+  const c = el("select", {}, el("option", { value: "" }, "Bütün kateqoriyalar"), CATS.map(x => el("option", {}, x)));
+  const out = el("div");
+  const draw = () => {
+    const s = q.value.toLocaleLowerCase("az");
+    out.replaceChildren(...[list(all.filter(p => (!c.value || p.category === c.value) && (p.title + " " + p.body).toLocaleLowerCase("az").includes(s)), "Uyğun yazı yoxdur.")].flat());
+  };
+  q.oninput = c.onchange = draw;
+  v.append(el("h2", {}, heading), q, c, out);
+  draw();
+}
+
+async function render() {
+  const mine = ++ticket;
+  if (channel) { db.removeChannel(channel); channel = null; }
+  const [page, id] = (location.hash.slice(1) || "home").split("/");
+  const v = el("div");
+  app.replaceChildren(v);
+  if (!db) {
+    v.append(el("div", { id: "warn" }, "Backend bağlantısı qurulmayıb. Giriş, yazılar, söhbət və panel işləmir. Faylın içində SUPABASE_URL və SUPABASE_ANON_KEY dəyərlərini yazın."));
+    if (page === "home") await views.home(v);
+    return;
+  }
+  if (mine === ticket) await (views[page] || views.home)(v, id);
+}
+
+document.getElementById("auth").onclick = () => {
+  if (!db) return alert("Backend bağlantısı qurulmayıb.");
+  user ? db.auth.signOut() : consent.showModal();
+};
+agree.onclick = () => run(db.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } }));
+window.onhashchange = render;
+if (db) {
+  db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
+    if (event === "TOKEN_REFRESHED") return;
+    user = session?.user || null;
+    isAdmin = user ? !!(await db.rpc("is_admin")).data : false;
+    if (user) await db.rpc("touch");
+    document.getElementById("auth").textContent = user ? "Çıxış" : "Google ilə daxil ol";
+    adminLink.hidden = !isAdmin;
+    render();
+  }, 0));
+} else render();
+</script>
+</body>
+</html>
